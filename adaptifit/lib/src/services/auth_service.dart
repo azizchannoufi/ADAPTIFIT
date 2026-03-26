@@ -1,68 +1,117 @@
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:adaptifit/src/services/firestore_service.dart';
+import 'package:adaptifit/src/models/user.dart';
+import 'package:adaptifit/src/providers/api_service_provider.dart';
+import 'package:adaptifit/src/providers/user_provider.dart';
+import 'package:adaptifit/src/providers/calendar_provider.dart';
+import 'package:adaptifit/src/providers/plan_provider.dart';
+import 'package:adaptifit/src/providers/nutrition_provider.dart';
+import 'package:adaptifit/src/providers/today_plan_provider.dart';
+import 'package:adaptifit/src/providers/weekly_progress_provider.dart';
+import 'package:adaptifit/src/services/chat_cache_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-class AuthService {
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-  final FirestoreService _firestoreService = FirestoreService();
+class AuthService extends ChangeNotifier {
+  final Ref _ref;
+  final _secureStorage = const FlutterSecureStorage();
+  User? _user;
 
-  // Stream to listen for authentication changes
-  Stream<User?> get user => _auth.authStateChanges();
+  AuthService(this._ref);
 
-  // Get the currently signed-in user
-  User? getCurrentUser() {
-    return _auth.currentUser;
+  User? get user => _user;
+
+  Future<void> tryAutoLogin() async {
+    try {
+      final user = await _ref.read(apiServiceProvider).getMyProfile();
+      _user = user;
+      notifyListeners();
+    } catch (e) {
+      // No token, or token invalid
+    }
   }
 
-  // Sign up with Email & Password
-  Future<User?> signUpWithEmail({
+  Future<void> signUpWithEmail({
     required String email,
     required String password,
     required String firstName,
-    required Map<String, dynamic>
-        onboardingAnswers, // Added to accept onboarding data
   }) async {
     try {
-      UserCredential result = await _auth.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      User? user = result.user;
-
-      if (user != null) {
-        // Create a new document for the user with the initial info
-        await _firestoreService.createUserDocument(
-          uid: user.uid,
-          email: email,
-          firstName: firstName,
-          onboardingAnswers: onboardingAnswers, // Pass the answers to Firestore
-        );
-      }
-      return user;
-    } on FirebaseAuthException catch (e) {
-      print(e.message);
-      return null;
+      await _ref
+          .read(apiServiceProvider)
+          .register(firstName, email, password, password);
+      await _loginAndSetUser(email, password);
+    } catch (e) {
+      debugPrint(e.toString());
+      rethrow;
     }
   }
 
-  // Sign in with Email & Password
-  Future<User?> signInWithEmail({
+  Future<void> signInWithEmail({
     required String email,
     required String password,
   }) async {
     try {
-      UserCredential result = await _auth.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-      return result.user;
-    } on FirebaseAuthException catch (e) {
-      print(e.message);
-      return null;
+      await _loginAndSetUser(email, password);
+    } catch (e) {
+      debugPrint(e.toString());
+      rethrow;
     }
   }
 
-  // Sign Out
+  Future<void> _loginAndSetUser(String email, String password) async {
+    await _ref.read(apiServiceProvider).login(email, password);
+    _user = await _ref.read(apiServiceProvider).getMyProfile();
+
+    // Invalidate providers to ensure they fetch fresh data with the new token
+    _ref.invalidate(userProvider);
+    _ref.invalidate(calendarEntriesProvider);
+    _ref.invalidate(todayCalendarEntryProvider);
+    _ref.invalidate(calendarEntryProvider);
+    _ref.invalidate(plansProvider);
+    _ref.invalidate(planWorkoutsProvider);
+    _ref.invalidate(planNutritionProvider);
+    _ref.invalidate(nutritionProvider);
+    _ref.invalidate(todayPlanNotifierProvider);
+    _ref.invalidate(weeklyProgressProvider);
+
+    notifyListeners();
+  }
+
+  Future<void> changePassword(
+      {required String currentPassword, required String newPassword}) async {
+    try {
+      await _ref
+          .read(apiServiceProvider)
+          .changePassword(currentPassword, newPassword);
+    } catch (e) {
+      debugPrint(e.toString());
+      rethrow;
+    }
+  }
+
   Future<void> signOut() async {
-    await _auth.signOut();
+    // Clear JWT token from secure storage
+    await _secureStorage.delete(key: 'jwt_token');
+
+    // Clear user data
+    _user = null;
+
+    // Invalidate all cached providers to clear old user data
+    _ref.invalidate(userProvider);
+    _ref.invalidate(calendarEntriesProvider);
+    _ref.invalidate(todayCalendarEntryProvider);
+    _ref.invalidate(calendarEntryProvider);
+    _ref.invalidate(plansProvider);
+    _ref.invalidate(planWorkoutsProvider);
+    _ref.invalidate(planNutritionProvider);
+    _ref.invalidate(nutritionProvider);
+    _ref.invalidate(todayPlanNotifierProvider);
+    _ref.invalidate(weeklyProgressProvider);
+
+    // Clear chat cache
+    ChatCacheService().clearCache();
+
+    // Notify listeners
+    notifyListeners();
   }
 }

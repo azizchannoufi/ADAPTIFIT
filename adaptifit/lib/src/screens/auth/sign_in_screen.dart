@@ -1,21 +1,23 @@
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:adaptifit/src/constants/app_colors.dart';
+import 'package:adaptifit/src/providers/auth_provider.dart';
+import 'package:adaptifit/src/screens/auth/auth_gate.dart';
 import 'package:flutter/material.dart';
-import 'create_account_screen.dart';
-import 'forgot_password_screen.dart';
-import '/src/screens/core_app/main_scaffold.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:adaptifit/src/screens/auth/create_account_screen.dart';
+import 'package:adaptifit/src/screens/auth/forgot_password_screen.dart';
 
-class SignInScreen extends StatefulWidget {
+class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
   @override
-  State<SignInScreen> createState() => _SignInScreenState();
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
 }
 
-class _SignInScreenState extends State<SignInScreen> {
-  // Controllers to manage the text in the TextFields
+class _SignInScreenState extends ConsumerState<SignInScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _isLoading = false;
+  bool _obscurePassword = true;
 
   @override
   void dispose() {
@@ -25,42 +27,31 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   Future<void> _signIn() async {
-    // Show a loading indicator
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // Use the controllers to get the email and password
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
-      );
+      await ref.read(authServiceProvider.notifier).signInWithEmail(
+            email: _emailController.text.trim(),
+            password: _passwordController.text.trim(),
+          );
 
-      // We check if the widget is still mounted before touching the context.
       if (!mounted) return;
 
-      // Pop all routes until we get back to the root, which is managed by AuthGate.
-      // This dismisses the sign-in screen and reveals the MainScaffold.
-      Navigator.of(context).popUntil((route) => route.isFirst);
-    } on FirebaseAuthException catch (e) {
-      // Handle different authentication errors
-      String message = 'An error occurred. Please check your credentials.';
-      if (e.code == 'user-not-found' || e.code == 'invalid-email') {
-        message = 'No user found for that email.';
-      } else if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
-        message = 'Wrong password provided for that user.';
-      }
-
-      // Show an error message to the user
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (context) => const AuthGate()),
+        (route) => false,
+      );
+    } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(message),
-          backgroundColor: Colors.red,
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
+          backgroundColor: AppColors.redAccent,
         ),
       );
     } finally {
-      // Hide the loading indicator
       if (mounted) {
         setState(() {
           _isLoading = false;
@@ -71,115 +62,128 @@ class _SignInScreenState extends State<SignInScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryGreen = Color(0xFF1EB955);
-
     return Scaffold(
-      backgroundColor: primaryGreen,
+      backgroundColor: AppColors.primaryGreen,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const Spacer(flex: 2),
-              const Icon(Icons.fitness_center, size: 80, color: Colors.white),
-              const SizedBox(height: 8),
-              const Text(
-                'ADAPTIFIT',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 1.5,
-                ),
-              ),
-              const SizedBox(height: 40),
-              const Text(
-                'Sign In',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 30),
-              // Pass the controllers to the text fields
-              _buildTextField(controller: _emailController, hintText: 'Email'),
-              const SizedBox(height: 16),
-              _buildTextField(
-                  controller: _passwordController,
-                  hintText: 'Password',
-                  obscureText: true),
-              const SizedBox(height: 24),
-              GestureDetector(
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => const ForgotPasswordScreen(),
-                    ),
-                  );
-                },
-                child: const Text(
-                  'Forgot Password?',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    decoration: TextDecoration.underline,
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24.0),
+            child: SizedBox(
+              height: MediaQuery.of(context).size.height -
+                  MediaQuery.of(context).padding.top,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Spacer(flex: 2),
+                  Image.asset(
+                    'assets/images/Adaptifit logo.png', // Your app logo path
+                    height: 100, // Adjust size as needed
                   ),
-                ),
-              ),
-              const SizedBox(height: 40),
-              ElevatedButton(
-                onPressed: _isLoading ? null : _signIn,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: primaryGreen,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(30),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'ADAPTIFIT',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.white,
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.5,
+                    ),
                   ),
-                ),
-                child: _isLoading
-                    ? const CircularProgressIndicator(
-                        valueColor: AlwaysStoppedAnimation<Color>(primaryGreen),
-                      )
-                    : const Text(
-                        'Sign In',
-                        style: TextStyle(
-                            fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-              ),
-              const Spacer(flex: 3),
-              GestureDetector(
-                onTap: () {
-                  Navigator.of(context).pushReplacement(
-                    MaterialPageRoute(
-                      builder: (context) => const CreateAccountScreen(),
+                  const SizedBox(height: 40),
+                  const Text(
+                    'Sign In',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: AppColors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
                     ),
-                  );
-                },
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      "Don't have an account? ",
-                      style: TextStyle(color: Colors.white70),
-                    ),
-                    Text(
-                      'Sign Up',
+                  ),
+                  const SizedBox(height: 30),
+                  // Pass the controllers to the text fields
+                  _buildTextField(
+                      controller: _emailController, hintText: 'Email'),
+                  const SizedBox(height: 16),
+                  _buildPasswordField(
+                    controller: _passwordController,
+                    hintText: 'Password',
+                    obscureText: _obscurePassword,
+                    onToggleVisibility: () {
+                      setState(() {
+                        _obscurePassword = !_obscurePassword;
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 24),
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (context) => const ForgotPasswordScreen(),
+                        ),
+                      );
+                    },
+                    child: const Text(
+                      'Forgot Password?',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        decoration: TextDecoration.underline,
+                        color: AppColors.white70,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 40),
+                  ElevatedButton(
+                    onPressed: _isLoading ? null : _signIn,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.white,
+                      foregroundColor: AppColors.primaryGreen,
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                    ),
+                    child: _isLoading
+                        ? const CircularProgressIndicator(
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                                AppColors.primaryGreen),
+                          )
+                        : const Text(
+                            'Sign In',
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold),
+                          ),
+                  ),
+                  const Spacer(flex: 3),
+                  GestureDetector(
+                    onTap: () {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (context) => const CreateAccountScreen(),
+                        ),
+                      );
+                    },
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          "Don't have an account? ",
+                          style: TextStyle(color: AppColors.white70),
+                        ),
+                        Text(
+                          'Sign Up',
+                          style: TextStyle(
+                            color: AppColors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Spacer(flex: 1),
+                ],
               ),
-              const Spacer(flex: 1),
-            ],
+            ),
           ),
         ),
       ),
@@ -198,7 +202,7 @@ class _SignInScreenState extends State<SignInScreen> {
       decoration: InputDecoration(
         hintText: hintText,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: AppColors.white,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
@@ -206,6 +210,39 @@ class _SignInScreenState extends State<SignInScreen> {
         contentPadding: const EdgeInsets.symmetric(
           vertical: 16,
           horizontal: 20,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPasswordField({
+    required TextEditingController controller,
+    required String hintText,
+    required bool obscureText,
+    required VoidCallback onToggleVisibility,
+  }) {
+    return TextField(
+      controller: controller,
+      obscureText: obscureText,
+      keyboardType: TextInputType.text,
+      decoration: InputDecoration(
+        hintText: hintText,
+        filled: true,
+        fillColor: AppColors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide.none,
+        ),
+        contentPadding: const EdgeInsets.symmetric(
+          vertical: 16,
+          horizontal: 20,
+        ),
+        suffixIcon: IconButton(
+          icon: Icon(
+            obscureText ? Icons.visibility_off : Icons.visibility,
+            color: AppColors.primaryGreen,
+          ),
+          onPressed: onToggleVisibility,
         ),
       ),
     );

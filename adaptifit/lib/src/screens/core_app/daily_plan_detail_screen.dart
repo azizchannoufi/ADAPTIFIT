@@ -1,151 +1,208 @@
-import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:adaptifit/src/models/nutrition.dart';
+import 'package:adaptifit/src/models/workout.dart';
+import 'package:adaptifit/src/providers/calendar_provider.dart';
 
-class DailyPlanDetailScreen extends StatelessWidget {
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart';
+import 'package:adaptifit/src/constants/app_colors.dart';
+import 'package:adaptifit/src/providers/plan_provider.dart';
+import 'package:adaptifit/src/screens/core_app/nutrition_overview_screen.dart';
+
+class DailyPlanDetailScreen extends ConsumerWidget {
   final DateTime date;
 
   const DailyPlanDetailScreen({super.key, required this.date});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final calendarEntryValue = ref.watch(calendarEntryProvider(date));
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF0F4F8),
+      backgroundColor: AppColors.screenBackground,
       appBar: AppBar(
-        backgroundColor: const Color(0xFFF0F4F8),
+        backgroundColor: AppColors.screenBackground,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, color: Colors.black),
+          icon: const Icon(Icons.arrow_back, color: AppColors.darkText),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text(
-          'Daily Plan Detail',
-          style: TextStyle(
-              color: Colors.black, fontWeight: FontWeight.bold, fontSize: 22),
+        title: Column(
+          children: [
+            Text(
+              DateFormat('EEEE').format(date),
+              style: const TextStyle(
+                color: AppColors.darkText,
+                fontWeight: FontWeight.bold,
+                fontSize: 22,
+              ),
+            ),
+            Text(
+              DateFormat('MMM d, yyyy').format(date),
+              style: const TextStyle(
+                color: AppColors.subtitleGray,
+                fontSize: 14,
+              ),
+            ),
+          ],
         ),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Text(
-              DateFormat('EEEE').format(date), // e.g., "Wednesday"
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+      body: calendarEntryValue.when(
+        data: (calendarDay) {
+          if (calendarDay == null) {
+            return _buildNoPlanMessage();
+          }
+
+          final workoutValue = calendarDay.workoutId.isNotEmpty
+              ? ref.watch(planWorkoutsProvider(calendarDay.planId))
+              : null;
+          final nutritionValue = calendarDay.nutritionIds.isNotEmpty
+              ? ref.watch(planNutritionProvider(calendarDay.planId))
+              : null;
+
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20.0),
+            child: Column(
+              children: [
+                if (workoutValue != null)
+                  workoutValue.when(
+                    data: (workouts) {
+                      Workout? workout;
+                      for (final w in workouts) {
+                        if (w.id == calendarDay.workoutId) {
+                          workout = w;
+                          break;
+                        }
+                      }
+                      if (workout == null) return const SizedBox.shrink();
+                      return _buildWorkoutCard(workout);
+                    },
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, s) =>
+                        const Center(child: Text("Error loading workout")),
+                  ),
+                if (nutritionValue != null) ...[
+                  const SizedBox(height: 20),
+                  _buildNutritionHeader(),
+                  const SizedBox(height: 16),
+                  nutritionValue.when(
+                    data: (nutrition) {
+                      if (nutrition == null) {
+                        return const Center(
+                            child: Text("Nutrition plan not found"));
+                      }
+                      return Column(
+                        children: [
+                          _buildMealsSummaryCard(nutrition),
+                          const SizedBox(height: 16),
+                          _buildNutritionTotalsAndCta(
+                              context, calendarDay.planId, nutrition),
+                        ],
+                      );
+                    },
+                    loading: () =>
+                        const Center(child: CircularProgressIndicator()),
+                    error: (e, s) =>
+                        const Center(child: Text("Error loading nutrition")),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                _buildDailyTasksCard(),
+                const SizedBox(height: 16),
+                _buildDailyNotesCard(),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              DateFormat('MMMM d, yyyy')
-                  .format(date), // e.g., "December 4, 2024"
-              style: const TextStyle(fontSize: 16, color: Colors.black54),
-            ),
-            const SizedBox(height: 24),
-            _buildWorkoutPlanCard(),
-            const SizedBox(height: 20),
-            _buildNutritionPlanCard(),
-            const SizedBox(height: 20),
-            _buildDailyTasksCard(),
-            const SizedBox(height: 20),
-            _buildDailyNotesCard(),
-          ],
-        ),
+          );
+        },
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, s) => Center(child: Text("Error: $e")),
       ),
     );
   }
 
-  Widget _buildStyledCard({required Widget child}) {
+  // Removed preview banner per updated design
+
+  Widget _buildWorkoutCard(Workout workout) {
+    final exercisesCount = workout.exercises.length;
     return Container(
-      padding: const EdgeInsets.all(20.0),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.white,
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-            color: Colors.grey.withOpacity(0.08),
+            color: AppColors.darkText.withOpacity(0.05),
             spreadRadius: 1,
             blurRadius: 10,
           ),
         ],
       ),
-      child: child,
-    );
-  }
-
-  Widget _buildWorkoutPlanCard() {
-    return _buildStyledCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.green.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.fitness_center, color: Colors.green),
-              ),
+              const Text('💪', style: TextStyle(fontSize: 24)),
               const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Workout Plan',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Full Body HIIT · 45 minutes',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  ],
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(workout.name,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold)),
+                  Text('Active Recovery · ${workout.duration}',
+                      style: const TextStyle(color: AppColors.subtitleGray)),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const Divider(height: 32),
           const Text(
-            'High-intensity interval training for full body',
-            style: TextStyle(fontSize: 16),
+            'Light movement and stretching for muscle recovery',
+            style: TextStyle(color: AppColors.darkText),
           ),
           const SizedBox(height: 12),
-          const Row(
+          Row(
             children: [
-              Icon(Icons.timer_outlined, color: Colors.black54, size: 20),
-              SizedBox(width: 8),
-              Text('45 minutes', style: TextStyle(color: Colors.black54)),
-              SizedBox(width: 24),
-              Icon(Icons.format_list_numbered, color: Colors.black54, size: 20),
-              SizedBox(width: 8),
-              Text('8 exercises', style: TextStyle(color: Colors.black54)),
+              const Icon(Icons.timer_outlined,
+                  size: 16, color: AppColors.subtitleGray),
+              const SizedBox(width: 6),
+              Text(workout.duration,
+                  style: const TextStyle(color: AppColors.subtitleGray)),
+              const SizedBox(width: 16),
+              const Icon(Icons.fitness_center,
+                  size: 16, color: AppColors.subtitleGray),
+              const SizedBox(width: 6),
+              Text('$exercisesCount exercises',
+                  style: const TextStyle(color: AppColors.subtitleGray)),
             ],
           ),
-          const SizedBox(height: 20),
-          ElevatedButton(
-            onPressed: () {},
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF1EB955),
-              minimumSize: const Size(double.infinity, 50),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15)),
-              elevation: 0,
-            ),
-            child: const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  'View Full Workout Details',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16),
-                ),
-                SizedBox(width: 8),
-                Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
-              ],
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              onPressed: () {},
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.primaryGreen,
+                minimumSize: const Size(double.infinity, 48),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14)),
+                elevation: 0,
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text('View Full Workout Details',
+                      style: TextStyle(
+                          color: AppColors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 16)),
+                  SizedBox(width: 6),
+                  Icon(Icons.chevron_right, color: AppColors.white),
+                ],
+              ),
             ),
           ),
         ],
@@ -153,207 +210,320 @@ class DailyPlanDetailScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildNutritionPlanCard() {
-    return _buildStyledCard(
+  // Removed unused _buildExerciseRow; details are summarized above per design
+
+  // Replaced by compact meals summary + totals CTA
+
+  Widget _buildMealsSummaryCard(Nutrition nutrition) {
+    String mealName(String key) => nutrition.meals[key]?.name ?? '-';
+    return Container(
+      padding: const EdgeInsets.all(16.0),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            spreadRadius: 2,
+            blurRadius: 10,
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Colors.blue.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(Icons.apple, color: Colors.blue),
-              ),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Nutrition Plan',
-                      style:
-                          TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Low Carb Focus · 2,100 cal',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Reduced carbohydrate intake for fat burning',
-            style: TextStyle(fontSize: 16),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.grey[100],
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          const Text("Today's Meals",
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          _buildMealRow('Breakfast:', mealName('breakfast')),
+          const SizedBox(height: 8),
+          _buildMealRow('Lunch:', mealName('lunch')),
+          const SizedBox(height: 8),
+          _buildMealRow('Dinner:', mealName('dinner')),
+          const SizedBox(height: 8),
+          _buildMealRow('Snacks:', mealName('snacks')),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMealRow(String label, String value) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 90,
+          child: Text(label,
+              style: const TextStyle(color: AppColors.subtitleGray)),
+        ),
+        Expanded(
+          child: Text(value,
+              style: const TextStyle(
+                  color: AppColors.darkText, fontWeight: FontWeight.w600)),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNutritionTotalsAndCta(
+      BuildContext context, String planId, Nutrition nutrition) {
+    int totalCalories = 0;
+    int totalProtein = 0;
+    for (final meal in nutrition.meals.values) {
+      totalCalories += meal.calories;
+      totalProtein += meal.protein;
+    }
+
+    return Column(
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            Column(
               children: [
-                Text(
-                  "Today's Meals",
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Breakfast:', style: TextStyle(color: Colors.black54)),
-                    Text('Overnight Oats'),
-                  ],
-                ),
-                SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Lunch:', style: TextStyle(color: Colors.black54)),
-                    Text('Quinoa Power Bowl'),
-                  ],
-                ),
-                SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Dinner:', style: TextStyle(color: Colors.black54)),
-                    Text('Grilled Salmon & Vegetables'),
-                  ],
-                ),
-                SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Snacks:', style: TextStyle(color: Colors.black54)),
-                    Text('Mixed nuts & fruit'),
-                  ],
-                ),
+                Text('$totalCalories',
+                    style: const TextStyle(
+                        color: AppColors.primaryGreen,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                const Text('Calories',
+                    style: TextStyle(color: AppColors.subtitleGray)),
               ],
             ),
-          ),
-          const SizedBox(height: 20),
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              Column(
-                children: [
-                  Text('2,100',
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                  Text('Calories', style: TextStyle(color: Colors.black54)),
-                ],
-              ),
-              Column(
-                children: [
-                  Text('150g',
-                      style:
-                          TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                  Text('Protein', style: TextStyle(color: Colors.black54)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          ElevatedButton(
-            onPressed: () {},
+            Column(
+              children: [
+                Text('${totalProtein}g',
+                    style: const TextStyle(
+                        color: AppColors.secondaryBlue,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 4),
+                const Text('Protein',
+                    style: TextStyle(color: AppColors.subtitleGray)),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => NutritionOverviewScreen(planId: planId)),
+              );
+            },
             style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              minimumSize: const Size(double.infinity, 50),
+              backgroundColor: AppColors.secondaryBlue,
+              minimumSize: const Size(double.infinity, 48),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15)),
+                  borderRadius: BorderRadius.circular(14)),
               elevation: 0,
             ),
             child: const Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  'View Full Nutrition Plan',
-                  style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16),
-                ),
-                SizedBox(width: 8),
-                Icon(Icons.arrow_forward_ios, color: Colors.white, size: 16),
+                Text('View Full Nutrition Plan',
+                    style: TextStyle(
+                        color: AppColors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16)),
+                SizedBox(width: 6),
+                Icon(Icons.chevron_right, color: AppColors.white),
               ],
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Widget _buildDailyTasksCard() {
-    return _buildStyledCard(
+    final bullet = Container(
+      width: 8,
+      height: 8,
+      decoration: const BoxDecoration(
+        color: AppColors.primaryGreen,
+        shape: BoxShape.circle,
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.darkText.withOpacity(0.05),
+            spreadRadius: 1,
+            blurRadius: 10,
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
-              Icon(Icons.check_circle_outline, color: Colors.black87),
+              Icon(Icons.check_box_outlined, color: AppColors.darkText),
               SizedBox(width: 8),
-              Text(
-                'Daily Tasks',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
+              Text('Daily Tasks',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
             ],
           ),
-          const SizedBox(height: 4),
-          const Text(
-            'Recommended habits for optimal results',
-            style: TextStyle(color: Colors.black54),
-          ),
+          const SizedBox(height: 8),
+          const Text('Recommended habits for optimal results',
+              style: TextStyle(color: AppColors.subtitleGray)),
+          const SizedBox(height: 16),
+          Row(children: [
+            bullet,
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Drink 8 glasses of water'))
+          ]),
           const SizedBox(height: 12),
-          _buildTaskItem('Drink 8 glasses of water'),
-          _buildTaskItem('Take progress photos'),
-          _buildTaskItem('Log meals in app'),
-          _buildTaskItem('Stretch for 10 minutes'),
-          _buildTaskItem('Get 7-8 hours sleep'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTaskItem(String task) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        children: [
-          const Icon(Icons.circle, color: Colors.green, size: 10),
-          const SizedBox(width: 12),
-          Expanded(child: Text(task, style: const TextStyle(fontSize: 16))),
+          Row(children: [
+            bullet,
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Take progress photos'))
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            bullet,
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Log meals in app'))
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            bullet,
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Stretch for 10 minutes'))
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            bullet,
+            const SizedBox(width: 12),
+            const Expanded(child: Text('Get 7-8 hours sleep'))
+          ]),
         ],
       ),
     );
   }
 
   Widget _buildDailyNotesCard() {
-    return _buildStyledCard(
-      child: const Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Daily Notes',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.04),
+            spreadRadius: 2,
+            blurRadius: 10,
           ),
-          SizedBox(height: 12),
-          Text(
-            'Remember to listen to your body and adjust intensity as needed. Focus on proper form over speed, and don\'t forget to stay hydrated throughout the day.',
-            style: TextStyle(color: Colors.black54, fontSize: 16, height: 1.5),
+        ],
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppColors.neutralGray.withOpacity(0.6),
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Daily Notes', style: TextStyle(fontWeight: FontWeight.w600)),
+            SizedBox(height: 8),
+            Text(
+              'Remember to listen to your body and adjust intensity as needed. Focus on proper form over speed, and don\'t forget to stay hydrated throughout the day.',
+              style: TextStyle(color: AppColors.darkText),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNutritionHeader() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.darkText.withOpacity(0.05),
+            spreadRadius: 1,
+            blurRadius: 10,
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.apple, color: AppColors.secondaryBlue, size: 28),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Nutrition Plan',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                Text(
+                  'Post-Workout Recovery',
+                  style: TextStyle(color: AppColors.subtitleGray, fontSize: 14),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: AppColors.neutralGray.withOpacity(0.6),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Text('1,850 cal',
+                style: TextStyle(color: AppColors.darkText)),
           )
         ],
       ),
     );
   }
+
+  Widget _buildNoPlanMessage() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.event_busy, size: 80, color: Colors.grey[400]),
+            const SizedBox(height: 20),
+            const Text('No Plan For This Day',
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 10),
+            const Text('Enjoy your rest day!',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 16, color: Colors.black54)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Removed detailed meal card (using compact list instead)
+
+  // Removed hydration block (replaced by tasks/notes)
+
+  // Removed old daily summary per updated design
+
+  // Removed old stat item widget
 }
